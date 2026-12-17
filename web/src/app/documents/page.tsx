@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ExternalLink, FileText, File, Calendar, Loader2 } from "lucide-react";
+import { ExternalLink, FileText, File, Calendar, Loader2, RefreshCw, Search } from "lucide-react";
 import { pageFrameWidthClass } from "@/components/page-frame";
 import { documentDisplayTitle } from "@/lib/document-title.mjs";
 import { createLatestRequest } from "@/lib/latest-request.mjs";
@@ -25,6 +26,8 @@ export default function DocumentsPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [kindFilter, setKindFilter] = useState<"all" | "cv" | "cover">("all");
+  const [query, setQuery] = useState("");
   // Only the newest request applies its result: a slower, older response that
   // lands after a newer one is ignored instead of putting the older list back.
   const requests = useRef(createLatestRequest());
@@ -118,24 +121,92 @@ export default function DocumentsPage() {
           <p className="mt-1 max-w-md text-sm text-muted">
             Open a report and choose Generate tailored CV (PDF). The file shows up here.
           </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Link
+              href="/autopilot"
+              className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-medium text-brand-foreground hover:opacity-90"
+            >
+              Open Autopilot
+            </Link>
+            <Link
+              href="/workspace"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-medium text-foreground hover:border-brand/40"
+            >
+              Prepare in Workspace
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredDocs = documents.filter((doc) => {
+    if (kindFilter !== "all" && doc.kind !== kindFilter) return false;
+    if (!normalizedQuery) return true;
+    const display = documentDisplayTitle(doc);
+    return `${display.title} ${display.filename} ${doc.company ?? ""} ${doc.role ?? ""}`
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+
   return (
     <div className={`mx-auto space-y-6 px-6 py-8 ${pageFrameWidthClass.wide}`}>
-      <div>
-        <h1 className="font-display text-2xl tracking-tight text-landing">
-          Documents
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Browse your generated CVs and cover letters.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl tracking-tight text-landing">
+            Documents
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Browse your generated CVs and cover letters ({documents.length} total).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full border border-border bg-surface/60 p-0.5 text-xs">
+            {(
+              [
+                ["all", "All"],
+                ["cv", "CVs"],
+                ["cover", "Cover Letters"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setKindFilter(key)}
+                className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                  kindFilter === key ? "bg-brand-soft text-brand-text" : "text-muted hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search company or filename…"
+              aria-label="Search documents"
+              className="w-52 rounded-full border border-border bg-surface/60 py-1.5 pl-8 pr-3 text-xs text-foreground placeholder:text-faint focus:border-brand/40 focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={refetch}
+            aria-label="Refresh documents"
+            title="Refresh documents"
+            className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-surface/60 text-muted hover:text-foreground"
+          >
+            <RefreshCw className="size-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {documents.map((doc) => {
+        {filteredDocs.map((doc) => {
           const display = documentDisplayTitle(doc);
           return (
           <Card key={doc.id} className="flex flex-col justify-between p-4">

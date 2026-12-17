@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { isSearchOnlyWrite, queryWithLiveSearch } from "@/lib/list-search-sync.mjs";
 import { useListSearch } from "@/lib/use-list-search";
-import { CalendarClock, ChevronDown, ChevronRight, Loader2, Pin, Search, Trash2 } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronRight, Loader2, Pin, RefreshCw, Search, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CompanyLogo } from "@/components/company-logo";
 import { LogDialog } from "@/components/followups/log-dialog";
@@ -313,14 +313,25 @@ export function FollowupsView() {
             })}
           </p>
         </div>
-        <div className="relative w-56 max-w-[35vw]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("Search company or role…")}
-            className="w-full rounded-md border border-border bg-surface/60 py-2 pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-faint focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand/40"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative w-56 max-w-[35vw]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t("Search company or role…")}
+              className="w-full rounded-md border border-border bg-surface/60 py-2 pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-faint focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand/40"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={refetch}
+            title={t("Refresh follow-ups")}
+            aria-label={t("Refresh follow-ups")}
+            className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-surface/60 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            <RefreshCw className="size-4" />
+          </button>
         </div>
       </div>
 

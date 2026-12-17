@@ -1,11 +1,12 @@
 "use client";
 
-import { Children, isValidElement, useEffect, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { parseTaskItems, tickKey, countDone, pickForCompany, matchesCompany, MAX_TASK_TEXT } from "@/lib/prep.mjs";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
-import { ChevronRight, Folder, FolderOpen, FileText, FileCode, FileType, Download, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, FileText, FileCode, FileType, Download, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
 type Task = { id: string; text: string; done: boolean };
 type Progress = { ticks: Record<string, boolean>; tasks: Record<string, Task[]> };
@@ -76,6 +77,7 @@ export function OutputViewer() {
   const [files, setFiles] = useState<F[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [fileQuery, setFileQuery] = useState("");
   const [showTree, setShowTree] = useState(true);
   const [prog, setProg] = useState<Progress>({ ticks: {}, tasks: {} });
   const [progError, setProgError] = useState("");
@@ -145,7 +147,7 @@ export function OutputViewer() {
   const items = parseTaskItems(text);
   const itemsDone = sel ? countDone(sel, items, prog.ticks) : 0;
 
-  useEffect(() => {
+  const loadOutputFiles = useCallback(() => {
     fetch("/api/output")
       .then((r) => r.json())
       .then((d) => {
@@ -165,7 +167,17 @@ export function OutputViewer() {
       .catch(() => setFiles([]));
   }, []);
 
-  const tree = useMemo(() => buildTree(files), [files]);
+  useEffect(() => {
+    loadOutputFiles();
+  }, [loadOutputFiles]);
+
+  const filteredFiles = useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    if (!q) return files;
+    return files.filter((f) => f.path.toLowerCase().includes(q));
+  }, [files, fileQuery]);
+
+  const tree = useMemo(() => buildTree(filteredFiles), [filteredFiles]);
   const ext = sel?.split(".").pop()?.toLowerCase();
   useEffect(() => {
     setText("");
@@ -181,8 +193,45 @@ export function OutputViewer() {
   return (
     <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
       {showTree && <div className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto"><div className="rounded border border-border bg-surface/30 p-2">
+        <div className="mb-2 flex items-center gap-1.5 px-1">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={fileQuery}
+              onChange={(e) => setFileQuery(e.target.value)}
+              placeholder="Filter prep files…"
+              aria-label="Filter preparation files"
+              className="w-full rounded border border-border bg-background/70 py-1 pl-6 pr-2 text-xs text-foreground placeholder:text-faint"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={loadOutputFiles}
+            title="Refresh files"
+            aria-label="Refresh preparation files"
+            className="rounded border border-border p-1 text-muted hover:text-foreground"
+          >
+            <RefreshCw className="size-3.5" />
+          </button>
+        </div>
         {sorted(tree).map((n) => <Row key={n.path} n={n} depth={0} sel={sel} onSel={setSel} />)}
-        {!files.length && <p className="p-2 text-sm text-muted">No files in output/ or interview-prep/.</p>}
+        {!files.length && (
+          <div className="space-y-2 p-2 text-xs text-muted">
+            <p>No files in output/ or interview-prep/ yet.</p>
+            <div className="flex flex-wrap gap-1.5">
+              <Link href="/autopilot" className="rounded-full bg-brand-soft px-2.5 py-1 font-medium text-brand-text hover:opacity-90">
+                Autopilot
+              </Link>
+              <Link href="/workspace" className="rounded-full border border-border px-2.5 py-1 text-foreground hover:border-brand/40">
+                Workspace
+              </Link>
+            </div>
+          </div>
+        )}
+        {files.length > 0 && !filteredFiles.length && (
+          <p className="p-2 text-xs text-muted">No files match &ldquo;{fileQuery}&rdquo;.</p>
+        )}
         {unreadable > 0 && <p className="p-2 text-xs text-faint">{unreadable} entries could not be read and are not listed.</p>}
       </div>
       {company && (

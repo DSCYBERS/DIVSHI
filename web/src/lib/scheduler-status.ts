@@ -70,20 +70,26 @@ async function readTask(): Promise<SchedulerStatus["task"]> {
   const script = [
     `$task = Get-ScheduledTask -TaskName '${TASK_NAME}' -ErrorAction SilentlyContinue`,
     "if (-not $task) { Write-Output '{\"exists\":false}'; exit 0 }",
-    `$info = Get-ScheduledTaskInfo -TaskName '${TASK_NAME}'`,
+    `$info = Get-ScheduledTaskInfo -TaskName '${TASK_NAME}' -ErrorAction SilentlyContinue`,
+    "$nextRun = if ($info -and $info.NextRunTime -and ($info.NextRunTime -gt [DateTime]::MinValue)) { $info.NextRunTime.ToString('o') } else { $null }",
+    "$lastRun = if ($info -and $info.LastRunTime -and ($info.LastRunTime -gt [DateTime]::MinValue)) { $info.LastRunTime.ToString('o') } else { $null }",
     "$result = [PSCustomObject]@{",
     "  exists = $true",
-    "  enabled = ($task.State -ne 'Disabled')",
+    "  enabled = ([string]$task.State -ne 'Disabled')",
     "  status = [string]$task.State",
-    "  nextRun = if ($info.NextRunTime -gt [DateTime]::MinValue) { $info.NextRunTime.ToString('o') } else { $null }",
-    "  lastRun = if ($info.LastRunTime -gt [DateTime]::MinValue) { $info.LastRunTime.ToString('o') } else { $null }",
+    "  nextRun = $nextRun",
+    "  lastRun = $lastRun",
     "}",
     "$result | ConvertTo-Json -Compress",
   ].join("; ");
 
+  const powershellBin = process.env.SystemRoot
+    ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    : "powershell.exe";
+
   try {
     const { stdout } = await execFileAsync(
-      "powershell.exe",
+      fs.existsSync(powershellBin) ? powershellBin : "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-Command", script],
       { windowsHide: true, timeout: 15_000, maxBuffer: 128 * 1024 },
     );
@@ -96,6 +102,20 @@ async function readTask(): Promise<SchedulerStatus["task"]> {
       lastRun: typeof parsed.lastRun === "string" ? parsed.lastRun : null,
     };
   } catch {
+    try {
+      const { stdout } = await execFileAsync(
+        "schtasks.exe",
+        ["/Query", "/TN", TASK_NAME, "/FO", "CSV", "/NH"],
+        { windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 },
+      );
+      const line = stdout.trim();
+      if (line.includes(TASK_NAME)) {
+        const disabled = /disabled/i.test(line);
+        return { exists: true, enabled: !disabled, status: disabled ? "Disabled" : "Ready", nextRun: null, lastRun: null };
+      }
+    } catch {
+      /* ignore fallback error */
+    }
     return { exists: null, enabled: false, status: null, nextRun: null, lastRun: null };
   }
 }

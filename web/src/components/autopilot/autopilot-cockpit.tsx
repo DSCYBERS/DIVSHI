@@ -14,6 +14,7 @@ import {
   Mail,
   Play,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -137,6 +138,7 @@ export function AutopilotCockpit() {
   const [starting, setStarting] = useState(false);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [queueQuery, setQueueQuery] = useState("");
 
   // Maps item.id -> active job.id for evaluate & pdf workers
   const evalJobByItem = useRef(new Map<string, string>());
@@ -394,8 +396,28 @@ export function AutopilotCockpit() {
     setActionBusy(`${id}:${action}`);
     try {
       await patchItem(id, { action });
+      if (action === "mark_applied" || action === "discard") {
+        setSelectedId((cur) => (cur === id ? null : cur));
+      }
     } catch (err: any) {
       setError(err?.message || "Action failed.");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const retryFailedItems = async () => {
+    const failed = (snapshot?.items ?? []).filter((i) => i.status === "error");
+    if (!failed.length) return;
+    setActionBusy("retry-failed");
+    setError("");
+    try {
+      for (const item of failed) {
+        await patchItem(item.id, { status: "queued", error: "" });
+      }
+      setTab("active");
+    } catch (err: any) {
+      setError(err?.message || "Could not re-queue failed items.");
     } finally {
       setActionBusy(null);
     }
@@ -413,16 +435,36 @@ export function AutopilotCockpit() {
 
   const filteredItems = useMemo(() => {
     const items = snapshot?.items ?? [];
-    if (tab === "ready") return items.filter((i) => i.status === "ready_for_review");
-    if (tab === "active") {
-      return items.filter((i) =>
-        ["queued", "evaluating", "preparing_kit", "error"].includes(i.status),
-      );
-    }
-    if (tab === "low_fit") return items.filter((i) => i.status === "below_threshold");
-    if (tab === "applied") return items.filter((i) => i.status === "applied");
-    return [];
-  }, [snapshot, tab]);
+    const byTab =
+      tab === "ready"
+        ? items.filter((i) => i.status === "ready_for_review")
+        : tab === "active"
+          ? items.filter((i) => ["queued", "evaluating", "preparing_kit", "error"].includes(i.status))
+          : tab === "low_fit"
+            ? items.filter((i) => i.status === "below_threshold")
+            : tab === "applied"
+              ? items.filter((i) => i.status === "applied")
+              : [];
+    const q = queueQuery.trim().toLowerCase();
+    if (!q) return byTab;
+    return byTab.filter((i) =>
+      `${i.company} ${i.role} ${i.location}`.toLowerCase().includes(q),
+    );
+  }, [snapshot, tab, queueQuery]);
+
+  const filteredCandidates = useMemo(() => {
+    const list = snapshot?.candidates ?? [];
+    const q = queueQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) =>
+      `${c.company} ${c.role} ${c.location}`.toLowerCase().includes(q),
+    );
+  }, [snapshot, queueQuery]);
+
+  const failedCount = useMemo(
+    () => (snapshot?.items ?? []).filter((i) => i.status === "error").length,
+    [snapshot],
+  );
 
   const selectedItem = useMemo(() => {
     if (!filteredItems.length) return null;
@@ -577,38 +619,65 @@ export function AutopilotCockpit() {
         </div>
       )}
 
-      {/* Stage Tabs */}
-      <div className="mt-6 flex flex-wrap gap-2 border-b border-border pb-3">
-        {(
-          [
-            ["ready", `Ready to Review (${stats.readyForReview})`],
-            ["active", `Running / Attention (${stats.queued + stats.evaluating + stats.preparingKit + (snapshot?.items.filter((i) => i.status === "error").length ?? 0)})`],
-            ["low_fit", `Low Fit (${stats.belowThreshold})`],
-            ["applied", `Applied (${stats.applied})`],
-            ["upcoming", `Up Next (${snapshot?.candidates.length ?? 0})`],
-          ] as [TabKey, string][]
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={cn(
-              "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
-              tab === key
-                ? "bg-brand-soft text-brand-text"
-                : "text-muted hover:bg-surface-hover hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Stage Tabs + Filter */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["ready", `Ready to Review (${stats.readyForReview})`],
+              ["active", `Running / Attention (${stats.queued + stats.evaluating + stats.preparingKit + failedCount})`],
+              ["low_fit", `Low Fit (${stats.belowThreshold})`],
+              ["applied", `Applied (${stats.applied})`],
+              ["upcoming", `Up Next (${snapshot?.candidates.length ?? 0})`],
+            ] as [TabKey, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={cn(
+                "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                tab === key
+                  ? "bg-brand-soft text-brand-text"
+                  : "text-muted hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {failedCount > 0 && (
+            <button
+              type="button"
+              disabled={actionBusy !== null}
+              onClick={retryFailedItems}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              <RefreshCw className="size-3" />
+              Retry Failed ({failedCount})
+            </button>
+          )}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={queueQuery}
+              onChange={(e) => setQueueQuery(e.target.value)}
+              placeholder="Filter role or company…"
+              aria-label="Filter Autopilot roles"
+              className="w-48 rounded-full border border-border bg-background py-1.5 pl-8 pr-3 text-xs text-foreground placeholder:text-faint focus:border-brand/40 focus:outline-none"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Upcoming ranked candidates */}
       {tab === "upcoming" ? (
         <div className="mt-4 space-y-2.5">
-          {snapshot?.candidates.length ? (
-            snapshot.candidates.map((c) => (
+          {filteredCandidates.length ? (
+            filteredCandidates.map((c) => (
               <div
                 key={c.url}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3"
@@ -715,6 +784,34 @@ export function AutopilotCockpit() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {selectedItem.kit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const k = selectedItem.kit!;
+                          const sections = [
+                            `# ${selectedItem.company} — ${selectedItem.role}`,
+                            `Score: ${selectedItem.fitScore ?? "—"}/5`,
+                            k.fitSummary ? `\n## Fit Summary\n${k.fitSummary}` : "",
+                            k.gaps.length ? `\n## Gaps\n- ${k.gaps.join("\n- ")}` : "",
+                            k.coverLetter ? `\n## Cover Letter\n${k.coverLetter}` : "",
+                            k.answers?.length
+                              ? `\n## Form Answers\n${k.answers.map((a) => `### ${a.question}\n${a.answer}`).join("\n\n")}`
+                              : "",
+                            k.outreach?.hiringManagerColdEmail
+                              ? `\n## Hiring Manager Email\nSubject: ${k.outreach.hiringManagerColdEmailSubject || ""}\n\n${k.outreach.hiringManagerColdEmail}`
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join("\n");
+                          void copyText("full-kit", sections);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-muted hover:text-foreground"
+                      >
+                        {copiedKey === "full-kit" ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+                        {copiedKey === "full-kit" ? "Copied Kit" : "Copy Full Kit"}
+                      </button>
+                    )}
                     <a
                       href={selectedItem.url}
                       target="_blank"

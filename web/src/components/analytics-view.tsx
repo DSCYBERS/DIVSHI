@@ -48,11 +48,21 @@ export async function AnalyticsShell({ total, view, children }: {
             {t("A read on the roles you are pursuing, the funnel they move through, and the patterns worth acting on.")}
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-faint">
-          <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-          {rich(t.n(total, "<b>{n}</b> tracked evaluation", "<b>{n}</b> tracked evaluations"), {
-            b: (c) => <span className="tabular-nums">{c}</span>,
-          })}
+        <div className="flex flex-wrap items-center gap-3 text-xs text-faint">
+          <span className="inline-flex items-center gap-2">
+            <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            {rich(t.n(total, "<b>{n}</b> tracked evaluation", "<b>{n}</b> tracked evaluations"), {
+              b: (c) => <span className="tabular-nums">{c}</span>,
+            })}
+          </span>
+          {total === 0 && (
+            <Link
+              href="/autopilot"
+              className="inline-flex items-center gap-1 rounded-full border border-brand/40 bg-brand-soft px-3 py-1 font-medium text-brand-text hover:opacity-90"
+            >
+              {t("Evaluate in Autopilot")} <ArrowUpRight className="size-3" />
+            </Link>
+          )}
         </div>
       </header>
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CircleHelp, Sparkles, ArrowRight, Undo2, X } from "lucide-react";
+import { Bell, Bot, CalendarClock, CircleHelp, SlidersHorizontal, Sparkles, ArrowRight, Undo2, X } from "lucide-react";
 import { instrumentSerif } from "@/lib/fonts";
 import type { AwaitingAge, Application, InboxJob } from "@/lib/career-ops";
 import type { DiscoveredOffer } from "@/lib/explore";
@@ -24,6 +24,7 @@ import { ApplyNext } from "@/components/apply-next";
 import { resolveHeroState, mayClaimAllClear, showsQueue, missingSourceLabel, displayCounts } from "@/lib/home/hero-state.mjs";
 import { homeFollowupRemainder } from "@/lib/home/followups-shown.mjs";
 import { useT } from "@/components/i18n-provider";
+import { cn } from "@/lib/cn";
 import { rich } from "@/lib/i18n/rich";
 import { intlLocale } from "@/lib/i18n";
 
@@ -64,6 +65,13 @@ export function TodayDashboard({
   const [freshLoading, setFreshLoading] = useState(true);
   const [freshError, setFreshError] = useState(false);
   const [decisionUndo, setDecisionUndo] = useState<{ n: string; label: string; busy?: boolean; error?: string } | null>(null);
+  const [pulse, setPulse] = useState<{
+    pendingInbox: number;
+    readyForReview: number;
+    activeScans: number;
+    aiLabel: string;
+    aiReady: boolean;
+  } | null>(null);
   const requestGeneration = useRef(0);
   const router = useRouter();
   const t = useT();
@@ -75,6 +83,31 @@ export function TodayDashboard({
   const refetch = useCallback(() => {
     const generation = ++requestGeneration.current;
     const isLatest = () => generation === requestGeneration.current;
+    fetch("/api/autopilot", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((ap) => {
+        if (!isLatest() || !ap) return;
+        fetch("/api/scheduled-jobs", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((sj) => {
+            if (!isLatest()) return;
+            const activeScans = Array.isArray(sj?.jobs)
+              ? sj.jobs.filter((j: { status?: string }) => j.status === "active").length
+              : 0;
+            const cli = ap.cli ?? {};
+            const aiReady = cli.mode === "api" ? Boolean(cli.apiReady) : Boolean(cli.activeCliId);
+            const aiLabel = cli.activeCliName || "Not configured";
+            setPulse({
+              pendingInbox: Number(ap.stats?.pendingInbox ?? 0),
+              readyForReview: Number(ap.stats?.readyForReview ?? 0),
+              activeScans,
+              aiLabel,
+              aiReady,
+            });
+          })
+          .catch(() => {});
+      })
+      .catch(() => {});
     setFollowupsLoading(true);
     setFollowupsError(false);
     fetch("/api/followups")
@@ -267,14 +300,50 @@ export function TodayDashboard({
                     : t("Your action queue for today, in one place.")}
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
-            <Link href="/explore" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-brand-foreground transition hover:bg-brand-200 max-sm:min-h-[44px]">
-              {t("Find new roles")} <ArrowRight className="size-4" />
+            <Link href="/autopilot" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-brand-foreground transition hover:bg-brand-200 max-sm:min-h-[44px]">
+              <Bot className="size-4" /> {t("Launch Autopilot")} <ArrowRight className="size-4" />
+            </Link>
+            <Link href="/explore" className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm font-medium text-foreground transition hover:border-brand/40 hover:text-brand-text max-sm:min-h-[44px]">
+              {t("Find new roles")}
             </Link>
             <Link href="/pipeline" className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm font-medium text-foreground transition hover:border-brand/40 hover:text-brand-text max-sm:min-h-[44px]">
               {t("Open pipeline")}
             </Link>
           </div>
           <QuickEvaluate />
+          {pulse && (
+            <div className="mt-6 grid gap-2.5 sm:grid-cols-3">
+              <Link href="/autopilot" className="flex items-center justify-between rounded-xl border border-border bg-background/50 px-4 py-3 text-xs transition hover:border-brand/40">
+                <div>
+                  <div className="text-faint uppercase tracking-wider">Autopilot Copilot</div>
+                  <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                    {pulse.readyForReview > 0
+                      ? `${pulse.readyForReview} kit(s) ready`
+                      : `${pulse.pendingInbox} pending roles`}
+                  </div>
+                </div>
+                <Bot className="size-4 text-brand-text" />
+              </Link>
+              <Link href="/scheduled-scans" className="flex items-center justify-between rounded-xl border border-border bg-background/50 px-4 py-3 text-xs transition hover:border-brand/40">
+                <div>
+                  <div className="text-faint uppercase tracking-wider">24/7 ATS Scans</div>
+                  <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                    {pulse.activeScans} active schedule{pulse.activeScans === 1 ? "" : "s"}
+                  </div>
+                </div>
+                <CalendarClock className="size-4 text-emerald-400" />
+              </Link>
+              <Link href="/config" className="flex items-center justify-between rounded-xl border border-border bg-background/50 px-4 py-3 text-xs transition hover:border-brand/40">
+                <div className="min-w-0 pr-2">
+                  <div className="text-faint uppercase tracking-wider">AI Engine</div>
+                  <div className={cn("mt-0.5 truncate text-sm font-semibold", pulse.aiReady ? "text-foreground" : "text-amber-300")}>
+                    {pulse.aiLabel}
+                  </div>
+                </div>
+                <SlidersHorizontal className="size-4 shrink-0 text-muted" />
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 

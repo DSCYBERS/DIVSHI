@@ -3,7 +3,7 @@
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type MouseEvent, type PointerEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Search, ChevronsUpDown, X, Compass, ArrowRight, ExternalLink, Download, FileText, Table, Kanban, Calendar } from "lucide-react";
+import { Search, ChevronsUpDown, X, Compass, ArrowRight, Bot, ExternalLink, Download, FileText, Table, Kanban, Calendar } from "lucide-react";
 import type { Application, AwaitingAge, InboxJob, TriageProfile } from "@/lib/career-ops";
 import { Badge } from "@/components/ui/badge";
 import { CompanyLogo } from "@/components/company-logo";
@@ -824,6 +824,16 @@ export function PipelineView({
             })}
           </p>
         </div>
+        {visibleTab === "INBOX" && inboxCount > 0 && (
+          <Link
+            href="/autopilot"
+            className="inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-xs font-medium text-brand-foreground transition hover:bg-brand-200 max-sm:min-h-[44px]"
+          >
+            <Bot className="size-3.5" />
+            {t("Run in Autopilot")}
+            <ArrowRight className="size-3.5" />
+          </Link>
+        )}
         {/* the tracker has its own search; the inbox brings its own facet filters */}
         {visibleTab !== "INBOX" && (
           <div className="flex items-center gap-2">

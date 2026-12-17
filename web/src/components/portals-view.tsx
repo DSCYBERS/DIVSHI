@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2, Radar, Wrench } from "lucide-react";
+import { Loader2, Radar, Search, Wrench } from "lucide-react";
 import { CompanyLogo } from "@/components/company-logo";
 import { useJobs, type Job } from "@/components/jobs/job-store";
 import { cn } from "@/lib/cn";
@@ -48,6 +48,8 @@ export function PortalsView({
   const t = useT();
   const [res, setRes] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "live" | "broken" | "empty" | "paused">("all");
   const { jobs, startJob } = useJobs();
 
   // map the agentic "fix-portal" workers to the company they're repairing
@@ -73,11 +75,26 @@ export function PortalsView({
   const companies = res?.companies ?? [];
   const broken = companies.filter((c) => c.status === "broken");
   const liveN = companies.filter((c) => c.status === "live" || c.status === "empty").length;
-  const sorted = [...companies].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
+  const q = query.trim().toLowerCase();
+  const sorted = [...companies]
+    .sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9))
+    .filter((c) => {
+      if (statusFilter === "live" && c.status !== "live") return false;
+      if (statusFilter === "broken" && c.status !== "broken") return false;
+      if (statusFilter === "empty" && c.status !== "empty") return false;
+      if (!q) return true;
+      return `${c.name} ${c.detail}`.toLowerCase().includes(q);
+    });
+  const filteredWatched = watched.filter((c) => {
+    if (statusFilter === "paused" && c.enabled) return false;
+    if (statusFilter === "live" && !c.enabled) return false;
+    if (!q) return true;
+    return `${c.name} ${c.host}`.toLowerCase().includes(q);
+  });
 
   return (
     <div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={check}
           disabled={loading}
@@ -87,9 +104,41 @@ export function PortalsView({
           {t("Check portal health")}
         </button>
         {loading && <span className="text-xs text-faint">{t("Probing each company's ATS… (~30–60s)")}</span>}
+        {(watched.length > 0 || companies.length > 0) && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              aria-label={t("Filter portals")}
+              className="rounded-lg border border-border bg-surface/60 px-2.5 py-1.5 text-xs text-foreground"
+            >
+              <option value="all">{t("All")}</option>
+              <option value="live">{t("Live / Enabled")}</option>
+              {res ? (
+                <>
+                  <option value="broken">{t("Broken")}</option>
+                  <option value="empty">{t("Live · empty")}</option>
+                </>
+              ) : (
+                <option value="paused">{t("Paused")}</option>
+              )}
+            </select>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("Search company or ATS…")}
+                aria-label={t("Search portals")}
+                className="w-48 rounded-lg border border-border bg-surface/60 py-1.5 pl-8 pr-3 text-xs text-foreground placeholder:text-faint focus:border-brand/40 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      {!res && watched.length > 0 && <WatchedList watched={watched} />}
+      {!res && watched.length > 0 && <WatchedList watched={filteredWatched} totalWatched={watched.length} />}
 
       {res && !res.available && !res.error && (
         <p className="mt-4 rounded-xl border border-dashed border-border bg-surface/30 p-4 text-sm text-muted">
@@ -186,15 +235,17 @@ function FixAffordance({ company, job, onFix }: { company: string; job?: Job; on
   );
 }
 
-function WatchedList({ watched }: { watched: WatchedCompany[] }) {
+function WatchedList({ watched, totalWatched }: { watched: WatchedCompany[]; totalWatched: number }) {
   const t = useT();
   const scanned = watched.filter((c) => c.enabled).length;
   return (
     <div className="mt-5">
       <p className="text-sm text-muted">
-        {rich(t("{scanned} scanned · {paused} paused · run a health check to see which boards still answer"), {
+        {rich(t("{scanned} scanned · {paused} paused · showing {shown} of {total} · run a health check to see which boards still answer"), {
           scanned: <span className="tabular-nums text-foreground">{scanned}</span>,
           paused: <span className="tabular-nums">{watched.length - scanned}</span>,
+          shown: <span className="tabular-nums text-foreground">{watched.length}</span>,
+          total: <span className="tabular-nums">{totalWatched}</span>,
         })}
       </p>
       <ul className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface/40">

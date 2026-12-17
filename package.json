@@ -116,10 +116,10 @@
     "ai-agent-skill"
   ],
   "author": "KASHYAP DIVYANSH (DSCYBER) — built on upstream career-ops foundations (Santiago Fernández de Valderrama)",
-  "homepage": "https://career-ops.org",
+  "homepage": "https://github.com/DSCYBERS/DIVSHI",
   "repository": {
     "type": "git",
-    "url": "https://github.com/career-ops-hq/career-ops"
+    "url": "https://github.com/DSCYBERS/DIVSHI"
   },
   "license": "MIT",
   "dependencies": {

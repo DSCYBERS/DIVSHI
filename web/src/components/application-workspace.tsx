@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Download, FileText, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { Check, Copy, Download, FileText, Loader2, RefreshCw, Sparkles, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { selectApplicationKit } from "@/lib/application-kit-selection.mjs";
+import { resolveConfiguredEngineId } from "@/lib/saved-cli";
 
 type Outreach = {
   linkedinRecruiterNote?: string;
@@ -99,6 +100,7 @@ export function ApplicationWorkspace() {
   const [loadingStep, setLoadingStep] = useState(0);
   const [completed, setCompleted] = useState(false);
   const [markingApplied, setMarkingApplied] = useState(false);
+  const [extractingJd, setExtractingJd] = useState(false);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
 
@@ -165,8 +167,10 @@ export function ApplicationWorkspace() {
       announce(LOADING_STEPS[step]);
     }, 3500);
 
-    let cliId = "";
-    try { cliId = JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}").cliId || ""; } catch {}
+    let cliId = (await resolveConfiguredEngineId().catch(() => null)) || "";
+    if (!cliId) {
+      try { cliId = JSON.parse(localStorage.getItem(CONFIG_KEY) || "{}").cliId || ""; } catch {}
+    }
 
     try {
       const res = await fetch("/api/application-kit", {
@@ -283,6 +287,31 @@ export function ApplicationWorkspace() {
     }
   }
 
+  async function handleJdUpload(file: File | undefined) {
+    if (!file) return;
+    setExtractingJd(true);
+    setError("");
+    announce("Extracting job description text from file…");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/jd/extract", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.text !== "string") {
+        throw new Error(data.error || "Could not read that job description file.");
+      }
+      setJd(data.text);
+      setCompleted(false);
+      announce("Job description text loaded from file.");
+    } catch (err: any) {
+      const errText = err?.message || "Could not read that job description file.";
+      setError(errText);
+      announce(`Error: ${errText}`);
+    } finally {
+      setExtractingJd(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-6 py-10 max-sm:pb-24">
       {/* Polite Live Region for Screen Readers */}
@@ -290,14 +319,49 @@ export function ApplicationWorkspace() {
         {announcement}
       </div>
 
-      <div className="max-w-2xl">
-        <p className="font-mono text-xs uppercase tracking-[0.18em] text-brand-text">one simple workflow</p>
-        <h1 className="mt-2 font-display text-4xl text-landing">Prepare an application</h1>
-        <p className="mt-2 text-sm text-muted">Paste the job and its questions. Everything stays on this machine.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <p className="font-mono text-xs uppercase tracking-[0.18em] text-brand-text">one simple workflow</p>
+          <h1 className="mt-2 font-display text-4xl text-landing">Prepare an application</h1>
+          <p className="mt-2 text-sm text-muted">Paste the job (or upload a PDF/DOCX/MD) and its questions. Everything stays on this machine.</p>
+        </div>
+        {(jd || questions || kit) && (
+          <button
+            type="button"
+            onClick={() => {
+              setJd("");
+              setQuestions("");
+              setKit(null);
+              setCompleted(false);
+              setError("");
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-muted hover:border-brand/40 hover:text-foreground"
+          >
+            Start Fresh
+          </button>
+        )}
       </div>
 
       <div className="mt-7 grid gap-4 lg:grid-cols-2">
-        <label htmlFor="workspace-jd-input" className="rounded-2xl border border-border bg-surface/50 p-4 text-sm font-medium">1. Job description
+        <div className="rounded-2xl border border-border bg-surface/50 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="workspace-jd-input" className="text-sm font-medium">1. Job description</label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted hover:border-brand/40 hover:text-foreground">
+              <Upload className="size-3" />
+              {extractingJd ? "Reading file…" : "Upload JD file"}
+              <input
+                type="file"
+                accept=".pdf,.docx,.md,.markdown,.txt"
+                className="sr-only"
+                disabled={extractingJd || busy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void handleJdUpload(file);
+                }}
+              />
+            </label>
+          </div>
           <textarea
             id="workspace-jd-input"
             aria-label="Job description"
@@ -311,7 +375,7 @@ export function ApplicationWorkspace() {
             placeholder="Paste the complete job description…"
             className="mt-2 w-full resize-y rounded-xl border border-border bg-background/70 p-3 text-base sm:text-sm font-normal outline-none focus:border-brand/50"
           />
-        </label>
+        </div>
         <label htmlFor="workspace-questions-input" className="rounded-2xl border border-border bg-surface/50 p-4 text-sm font-medium">2. Application questions
           <textarea
             id="workspace-questions-input"

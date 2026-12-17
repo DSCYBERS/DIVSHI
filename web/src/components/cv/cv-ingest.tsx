@@ -16,6 +16,7 @@ import { cvIngestSaveBody } from "@/lib/cv-write.mjs";
 import { canReviewIngest, planIngestSave } from "@/lib/cv-ingest-base.mjs";
 import { DEFAULT_FILTERS, filtersToParams } from "@/lib/explore";
 import { CV_UPLOAD_ACCEPT, cvUploadError } from "@/lib/cv/upload.mjs";
+import { resolveConfiguredEngineId } from "@/lib/saved-cli";
 import { useT } from "@/components/i18n-provider";
 
 type Phase = "input" | "parsing" | "review" | "saving" | "error";
@@ -170,7 +171,7 @@ export function CvIngest({ onSaved, onSavingChange, variant = "onboarding" }: { 
     }
   }, [enterReview, t]);
 
-  const ingestText = (text: string) => {
+  const ingestText = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) {
       setShowConfigLink(false);
@@ -180,7 +181,7 @@ export function CvIngest({ onSaved, onSavingChange, variant = "onboarding" }: { 
     }
     // Pasted text is already readable. Same path as a .md/.txt drop — no CLI.
     // (PDF/DOCX still need a CLI below.)
-    const id = cliId();
+    const id = (await resolveConfiguredEngineId().catch(() => null)) || cliId();
     if (!id) {
       setSeed(null);
       setMd(trimmed);
@@ -190,7 +191,7 @@ export function CvIngest({ onSaved, onSavingChange, variant = "onboarding" }: { 
     void runStream({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: trimmed, cliId: id }) });
   };
 
-  const ingestFile = (file: File) => {
+  const ingestFile = async (file: File) => {
     const error = cvUploadError(file);
     if (error) {
       setShowConfigLink(false);
@@ -220,9 +221,8 @@ export function CvIngest({ onSaved, onSavingChange, variant = "onboarding" }: { 
         });
       return;
     }
-    // PDF/TeX/Word → the user's CLI converts it. The server can also resolve
-    // the sole installed CLI when no preference has been saved yet.
-    const id = cliId();
+    // PDF/TeX/Word → the user's CLI or connected AI API converts it.
+    const id = (await resolveConfiguredEngineId().catch(() => null)) || cliId();
     const form = new FormData();
     form.append("file", file);
     form.append("cliId", id || "");
